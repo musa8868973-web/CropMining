@@ -8,7 +8,7 @@ frontend/dist/
 
 # Dataset, private files, and binary artifacts
 private/
-data/
+/data/
 CropMining_App/
 Crop_recommendation.csv
 *.csv
