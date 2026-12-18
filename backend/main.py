@@ -1,26 +1,24 @@
 """CropMining FastAPI Backend.
 
-Loads Crop_recommendation.csv on startup and fits GaussianNB(var_smoothing=1e-11)
+When Crop_recommendation.csv is available locally, fits GaussianNB(var_smoothing=1e-11)
 on all 7 features (N, P, K, temperature, humidity, ph, rainfall), matching
-the original legacy_streamlit/app.py logic.
+legacy_streamlit/app.py.
 
-If Crop_recommendation.csv is not present (e.g. in a git-deployed serverless
-environment where .csv is gitignored), falls back to backend/model_snapshot.json
-containing the exact fitted GaussianNB parameters and feature metadata.
+When Crop_recommendation.csv is absent (e.g. Vercel serverless deployment),
+loads backend/model_snapshot.json and computes exact GaussianNB probabilities
+in pure Python math so the serverless bundle stays tiny (< 20 MB).
 """
 from __future__ import annotations
 
 from contextlib import asynccontextmanager
 import json
+import math
 from pathlib import Path
 from typing import Any
 
-import numpy as np
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
-from sklearn.naive_bayes import GaussianNB
-from sklearn.preprocessing import LabelEncoder
 
 FEATURES = ["N", "P", "K", "temperature", "humidity", "ph", "rainfall"]
 FEATURE_LABELS = {
@@ -73,13 +71,42 @@ class PredictResponse(BaseModel):
 state: dict[str, Any] = {}
 
 
+def _gaussian_nb_predict_proba(
+    x: list[float],
+    theta: list[list[float]],
+    var: list[list[float]],
+    class_prior: list[float],
+) -> list[float]:
+    """Exact GaussianNB.predict_proba in pure Python."""
+    joint_log_likelihood: list[float] = []
+    two_pi = 2.0 * math.pi
+    for c_idx in range(len(class_prior)):
+        prior_log = math.log(class_prior[c_idx])
+        mu_row = theta[c_idx]
+        var_row = var[c_idx]
+        log_sum = 0.0
+        for j in range(len(x)):
+            v = var_row[j]
+            diff = x[j] - mu_row[j]
+            log_sum += math.log(two_pi * v) + (diff * diff) / v
+        joint_log_likelihood.append(prior_log - 0.5 * log_sum)
+
+    max_ll = max(joint_log_likelihood)
+    exps = [math.exp(ll - max_ll) for ll in joint_log_likelihood]
+    total = sum(exps)
+    return [e / total for e in exps]
+
+
 def initialize_model(force_snapshot: bool = False) -> None:
-    if "model" in state and not force_snapshot:
+    if "classes" in state and not force_snapshot:
         return
 
     csv_path = None if force_snapshot else resolve_dataset_path()
     if csv_path is not None:
+        import numpy as np
         import pandas as pd
+        from sklearn.naive_bayes import GaussianNB
+        from sklearn.preprocessing import LabelEncoder
 
         df = pd.read_csv(csv_path)
         le = LabelEncoder()
@@ -116,8 +143,10 @@ def initialize_model(force_snapshot: bool = False) -> None:
                 for f in FEATURES
             }
 
-        state["le"] = le
-        state["model"] = model
+        state["classes"] = [str(c) for c in le.classes_.tolist()]
+        state["theta"] = model.theta_.tolist()
+        state["var"] = model.var_.tolist()
+        state["class_prior"] = model.class_prior_.tolist()
         state["lo"] = {f: float(lo[f]) for f in FEATURES}
         state["hi"] = {f: float(hi[f]) for f in FEATURES}
         state["meta"] = {
@@ -135,20 +164,11 @@ def initialize_model(force_snapshot: bool = False) -> None:
         )
 
     snap = json.loads(snapshot_path.read_text(encoding="utf-8"))
-    le = LabelEncoder()
-    le.classes_ = np.array(snap["classes"])
-
-    model = GaussianNB(var_smoothing=1e-11)
-    model.classes_ = np.arange(len(snap["classes"]))
-    model.theta_ = np.array(snap["theta"], dtype=float)
-    model.var_ = np.array(snap["var"], dtype=float)
-    model.class_prior_ = np.array(snap["class_prior"], dtype=float)
-    model.epsilon_ = float(snap["epsilon"])
-    model.n_features_in_ = len(FEATURES)
-
     meta = snap["meta"]
-    state["le"] = le
-    state["model"] = model
+    state["classes"] = [str(c) for c in snap["classes"]]
+    state["theta"] = snap["theta"]
+    state["var"] = snap["var"]
+    state["class_prior"] = snap["class_prior"]
     state["lo"] = {f: float(meta["features"][f]["raw_min"]) for f in FEATURES}
     state["hi"] = {f: float(meta["features"][f]["raw_max"]) for f in FEATURES}
     state["meta"] = meta
@@ -185,8 +205,6 @@ def get_meta() -> dict[str, Any]:
 @app.post("/api/predict", response_model=PredictResponse)
 def predict(payload: PredictRequest) -> PredictResponse:
     initialize_model()
-    model: GaussianNB = state["model"]
-    le: LabelEncoder = state["le"]
     lo: dict[str, float] = state["lo"]
     hi: dict[str, float] = state["hi"]
 
@@ -199,15 +217,18 @@ def predict(payload: PredictRequest) -> PredictResponse:
         "ph": payload.ph,
         "rainfall": payload.rainfall,
     }
-    x = np.array([[vals[f] for f in FEATURES]], dtype=float)
+    x = [float(vals[f]) for f in FEATURES]
     try:
-        proba = model.predict_proba(x)[0]
+        proba = _gaussian_nb_predict_proba(
+            x, state["theta"], state["var"], state["class_prior"]
+        )
     except Exception as exc:
         raise HTTPException(status_code=400, detail=f"Prediction failed: {exc}") from exc
 
-    top_indices = np.argsort(proba)[::-1][:3]
+    top_indices = sorted(range(len(proba)), key=lambda i: proba[i], reverse=True)[:3]
+    classes: list[str] = state["classes"]
     top_crops = [
-        CropPrediction(crop=str(le.classes_[idx]), probability=float(proba[idx]))
+        CropPrediction(crop=classes[idx], probability=float(proba[idx]))
         for idx in top_indices
     ]
     low_confidence = bool(proba[top_indices[0]] < 0.60)
