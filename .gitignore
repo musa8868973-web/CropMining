@@ -3,6 +3,8 @@ __pycache__/
 .venv/
 *.pyc
 .DS_Store
+node_modules/
+frontend/dist/
 
 # Dataset, private files, and binary artifacts
 private/

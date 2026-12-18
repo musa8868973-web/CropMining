@@ -127,22 +127,29 @@ Humidity and rainfall come out on top in both Random Forest importance and permu
 
 ## 🚀 Quick start
 
-> **Dataset:** the data file is not included in this repository. Download **Crop Recommendation Dataset** (uploaded by *Atharva Ingle*) from [Kaggle](https://www.kaggle.com/datasets?search=crop+recommendation+dataset) and place `Crop_recommendation.csv` next to `app/app.py` (and next to the notebooks if you run them).
+> **Dataset:** the data file is not included in this repository. Download **Crop Recommendation Dataset** (uploaded by *Atharva Ingle*) from [Kaggle](https://www.kaggle.com/datasets?search=crop+recommendation+dataset) and place `Crop_recommendation.csv` in `data/` or `backend/` (and next to the notebooks if you run them).
 
 ```bash
 git clone https://github.com/musa8868973-web/CropMining.git
 cd CropMining
-pip install -r requirements.txt
 ```
 
-**Run the app**
+**Run the backend (FastAPI)**
 
 ```bash
-cd app
-streamlit run app.py
+cd backend
+pip install -r requirements.txt
+uvicorn main:app --reload
 ```
 
-It opens at `http://localhost:8501`. (If `streamlit` is not found, use `python -m streamlit run app.py`.)
+**Run the frontend (React + Vite)**
+
+```bash
+cd frontend
+npm install && npm run dev
+```
+
+Open `http://localhost:5173` in your browser.
 
 **Run the notebooks**
 
@@ -159,11 +166,16 @@ In Colab, upload `Crop_recommendation.csv` from the Files panel first, then **Ru
 
 ```text
 CropMining/
-├── app/
-│   ├── app.py                 # Streamlit app (trains Naive Bayes on start-up, no .pkl needed)
-│   ├── logo.png
-│   ├── requirements.txt
-│   └── .streamlit/config.toml # brand colours
+├── backend/
+│   ├── main.py                # FastAPI server (fits GaussianNB on start-up, no .pkl needed)
+│   └── requirements.txt
+├── frontend/
+│   ├── public/                # logo.png and favicons
+│   ├── src/                   # React + TypeScript + Tailwind CSS app
+│   └── package.json
+├── legacy_streamlit/
+│   ├── app.py                 # Original Streamlit app
+│   └── .streamlit/config.toml # Brand colours
 ├── notebooks/
 │   ├── CropMining_01_EDA.ipynb
 │   ├── CropMining_02_Models.ipynb
