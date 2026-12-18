@@ -1,0 +1,15 @@
+__pycache__/
+.ipynb_checkpoints/
+.venv/
+*.pyc
+.DS_Store
+
+# Dataset, private files, and binary artifacts
+private/
+data/
+CropMining_App/
+Crop_recommendation.csv
+*.csv
+*.pkl
+*.zip
+*.pdf
