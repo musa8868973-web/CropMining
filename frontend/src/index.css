@@ -7,7 +7,14 @@
   body {
     background-color: #FFFFFF;
     color: #5E5540;
-    font-family: "DM Sans", system-ui, -apple-system, sans-serif;
+    font-family: "Inter", system-ui, -apple-system, sans-serif;
+  }
+
+  h1,
+  h2,
+  h3,
+  h4 {
+    font-family: "Manrope", system-ui, -apple-system, sans-serif;
   }
 
   :focus-visible {
@@ -53,7 +60,6 @@ input[type="range"].cm-slider::-moz-range-thumb {
   transition: transform 150ms ease;
 }
 
-/* Hide number input spin buttons for cleaner compact input */
 input[type="number"].cm-num::-webkit-outer-spin-button,
 input[type="number"].cm-num::-webkit-inner-spin-button {
   -webkit-appearance: none;

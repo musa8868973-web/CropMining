@@ -142,6 +142,8 @@ pip install -r requirements.txt
 uvicorn main:app --reload
 ```
 
+Optional environment variable: `CORS_ORIGINS` (comma-separated allowed origins, defaults to local Vite dev/preview URLs).
+
 **Run the frontend (React + Vite)**
 
 ```bash
@@ -149,7 +151,7 @@ cd frontend
 npm install && npm run dev
 ```
 
-Open `http://localhost:5173` in your browser.
+Optional environment variable: `VITE_API_URL` (defaults to same-origin `/api` via Vite proxy / Vercel rewrites). Open `http://localhost:5173` in your browser.
 
 **Run the notebooks**
 

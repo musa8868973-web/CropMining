@@ -14,7 +14,7 @@ export default {
     extend: {
       fontFamily: {
         sans: [
-          '"DM Sans"',
+          '"Inter"',
           "system-ui",
           "-apple-system",
           "BlinkMacSystemFont",
@@ -22,7 +22,7 @@ export default {
           "Roboto",
           "sans-serif",
         ],
-        display: ['"Fraunces"', "Georgia", "serif"],
+        display: ['"Manrope"', "system-ui", "sans-serif"],
       },
       boxShadow: {
         card: "0 1px 3px 0 rgba(94, 85, 64, 0.06), 0 1px 2px -1px rgba(94, 85, 64, 0.04)",
