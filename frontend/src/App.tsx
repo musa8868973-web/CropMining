@@ -17,7 +17,14 @@ function formatValue(key: FeatureKey, value: number): string {
   return value.toFixed(1);
 }
 
-const RANK_LABELS = ["#1 Best Match", "#2 Alternative", "#3 Alternative"];
+function formatDiff(key: FeatureKey, diff: number): string {
+  const rounded = key === "N" || key === "P" || key === "K" ? Math.round(diff) : Number(diff.toFixed(1));
+  if (rounded === 0) return "0";
+  const prefix = rounded > 0 ? "+" : "";
+  return key === "N" || key === "P" || key === "K"
+    ? `${prefix}${rounded}`
+    : `${prefix}${rounded.toFixed(1)}`;
+}
 
 export default function App() {
   const [meta, setMeta] = useState<MetaResponse | null>(null);
@@ -114,12 +121,17 @@ export default function App() {
     setValues(medians);
   };
 
-  const handleSliderChange = (key: FeatureKey, raw: string) => {
+  const handleValueChange = (key: FeatureKey, raw: string) => {
+    if (raw === "") return;
     const num = Number(raw);
+    if (Number.isNaN(num)) return;
     setValues((prev) => (prev ? { ...prev, [key]: num } : prev));
   };
 
-  const topCrop = prediction?.top_crops[0]?.crop ?? null;
+  const topResult = prediction?.top_crops[0] ?? null;
+  const secondaryResults = prediction?.top_crops.slice(1, 3) ?? [];
+  const topCrop = topResult?.crop ?? null;
+
   const topProfile = useMemo(() => {
     if (!meta || !topCrop) return null;
     return meta.profiles[topCrop] ?? null;
@@ -133,16 +145,16 @@ export default function App() {
           <img
             src="/logo.png"
             alt="CropMining"
-            className="w-56 sm:w-72 h-auto select-none mb-3"
+            className="w-52 sm:w-72 h-auto select-none mb-3"
           />
-          <p className="text-base sm:text-lg font-medium text-brown/90 max-w-xl">
+          <p className="text-sm sm:text-base font-medium text-brown/85 max-w-xl">
             Smart crop recommendation from soil and weather data
           </p>
         </div>
       </header>
 
       {/* Main content */}
-      <main className="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-8 py-8 sm:py-10">
+      <main className="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-8 py-7 sm:py-10">
         {error && (
           <div className="mb-6 rounded-xl border border-primary/40 bg-cream px-4 py-3 text-sm text-brown animate-fade-in">
             {error}
@@ -153,26 +165,39 @@ export default function App() {
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-8">
             <div className="lg:col-span-5 rounded-2xl border border-brown/10 bg-cream/60 p-6 h-96 animate-pulse" />
             <div className="lg:col-span-7 space-y-4">
-              <div className="rounded-2xl border border-brown/10 bg-cream/60 p-6 h-32 animate-pulse" />
-              <div className="rounded-2xl border border-brown/10 bg-cream/60 p-6 h-32 animate-pulse" />
+              <div className="rounded-2xl border border-brown/10 bg-cream/60 p-6 h-40 animate-pulse" />
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div className="rounded-2xl border border-brown/10 bg-cream/60 p-6 h-32 animate-pulse" />
+                <div className="rounded-2xl border border-brown/10 bg-cream/60 p-6 h-32 animate-pulse" />
+              </div>
             </div>
           </div>
         ) : (
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-8 items-start">
-            {/* Left card: 7 sliders + typical example dropdown */}
+            {/* Left card: 7 sliders + numeric input + typical example dropdown */}
             <section
               aria-label="Field conditions"
               className="lg:col-span-5 rounded-2xl border border-brown/12 bg-cream p-5 sm:p-6 shadow-card animate-fade-in"
             >
-              <div className="flex items-center justify-between mb-5">
-                <h2 className="text-lg font-semibold text-brown">Field conditions</h2>
-                <span className="text-xs text-brown/65">Live update</span>
+              <div className="flex items-start justify-between gap-3 mb-5">
+                <div>
+                  <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-brown/65 mb-1">
+                    Soil &amp; Weather
+                  </p>
+                  <h2 className="font-display text-xl font-semibold text-brown leading-tight">
+                    Field conditions
+                  </h2>
+                </div>
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-surface border border-brown/10 px-2.5 py-1 text-[11px] font-medium text-brown/75">
+                  <span className="h-1.5 w-1.5 rounded-full bg-green" />
+                  Live
+                </span>
               </div>
 
               <div className="mb-6">
                 <label
                   htmlFor="typical-example"
-                  className="block text-xs font-medium uppercase tracking-wider text-brown/75 mb-2"
+                  className="block text-xs font-semibold uppercase tracking-wider text-brown/75 mb-2"
                 >
                   Load a typical example
                 </label>
@@ -180,7 +205,7 @@ export default function App() {
                   id="typical-example"
                   value={example}
                   onChange={(e) => handleExampleChange(e.target.value)}
-                  className="w-full rounded-xl border border-brown/20 bg-surface px-3.5 py-2.5 text-sm font-medium text-brown focus:outline-none focus:border-primary transition-colors"
+                  className="w-full min-h-[44px] rounded-xl border border-brown/20 bg-surface px-3.5 py-2 text-sm font-medium text-brown focus:outline-none focus:border-primary transition-colors"
                 >
                   <option value="None">Median baseline (None)</option>
                   {meta.crops.map((crop) => (
@@ -195,19 +220,25 @@ export default function App() {
                 {meta.feature_order.map((key) => {
                   const f = meta.features[key];
                   const val = values[key];
-                  const pct = ((val - f.min) / (f.max - f.min)) * 100;
+                  const clamped = Math.max(f.min, Math.min(f.max, val));
+                  const pct = ((clamped - f.min) / (f.max - f.min)) * 100;
                   return (
-                    <div key={key}>
-                      <div className="flex items-baseline justify-between mb-1.5">
+                    <div key={key} className="pt-1 border-t border-brown/10 first:border-t-0 first:pt-0">
+                      <div className="flex items-center justify-between gap-2 mb-2">
                         <label
                           htmlFor={`slider-${key}`}
                           className="text-sm font-medium text-brown"
                         >
                           {f.label}
                         </label>
-                        <span className="text-sm font-semibold tabular-nums text-brown">
-                          {formatValue(key, val)}
-                        </span>
+                        <input
+                          aria-label={`${f.label} value`}
+                          type="number"
+                          step={f.step}
+                          value={val}
+                          onChange={(e) => handleValueChange(key, e.target.value)}
+                          className="cm-num w-20 rounded-lg border border-brown/15 bg-surface px-2.5 py-1 text-right text-sm font-semibold tabular-nums text-brown focus:outline-none focus:border-primary"
+                        />
                       </div>
                       <input
                         id={`slider-${key}`}
@@ -215,8 +246,8 @@ export default function App() {
                         min={f.min}
                         max={f.max}
                         step={f.step}
-                        value={val}
-                        onChange={(e) => handleSliderChange(key, e.target.value)}
+                        value={clamped}
+                        onChange={(e) => handleValueChange(key, e.target.value)}
                         style={{
                           background: `linear-gradient(to right, #F5A623 0%, #F5A623 ${pct}%, #FFFFFF ${pct}%, #FFFFFF 100%)`,
                         }}
@@ -232,60 +263,85 @@ export default function App() {
               </div>
             </section>
 
-            {/* Right column: top 3 results + warnings + collapsibles */}
-            <section className="lg:col-span-7 space-y-6 animate-fade-in">
+            {/* Right column: featured #1 + #2/#3 + warnings + collapsibles */}
+            <section className="lg:col-span-7 space-y-5 animate-fade-in">
               <div>
-                <div className="flex items-center justify-between mb-4">
-                  <h2 className="text-lg font-semibold text-brown">
-                    Top 3 recommended crops
-                  </h2>
+                <div className="flex items-end justify-between gap-3 mb-4">
+                  <div>
+                    <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-brown/65 mb-1">
+                      Recommendations
+                    </p>
+                    <h2 className="font-display text-xl font-semibold text-brown leading-tight">
+                      Top 3 recommended crops
+                    </h2>
+                  </div>
                   {predicting && (
-                    <span className="text-xs text-brown/60">Updating…</span>
+                    <span className="text-xs font-medium text-brown/60">Updating…</span>
                   )}
                 </div>
 
-                {/* 3 Result Cards */}
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                  {(prediction?.top_crops ?? []).map((item, idx) => {
+                {/* Featured #1 Hero Result Card */}
+                {topResult && (
+                  <div className="rounded-2xl border border-green/40 bg-surface p-5 sm:p-6 shadow-card mb-4 transition-all duration-300">
+                    <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+                      <span className="inline-flex items-center gap-1.5 rounded-full bg-green/15 border border-green/35 px-3 py-1 text-xs font-semibold text-brown">
+                        <span className="h-2 w-2 rounded-full bg-green" />
+                        #1 Best Match
+                      </span>
+                      <span className="text-xs font-medium text-brown/65">
+                        Model confidence
+                      </span>
+                    </div>
+
+                    <div className="flex flex-wrap items-baseline justify-between gap-3 mb-3">
+                      <h3 className="font-display text-3xl sm:text-4xl font-semibold text-brown tracking-tight">
+                        {formatCropName(topResult.crop)}
+                      </h3>
+                      <span className="text-3xl sm:text-4xl font-bold tabular-nums text-brown">
+                        {Math.max(0, Math.min(100, topResult.probability * 100)).toFixed(1)}%
+                      </span>
+                    </div>
+
+                    <div className="h-2.5 w-full rounded-full bg-cream overflow-hidden">
+                      <div
+                        className="h-full rounded-full bg-green transition-all duration-500 ease-out"
+                        style={{
+                          width: `${Math.max(0, Math.min(100, topResult.probability * 100))}%`,
+                        }}
+                      />
+                    </div>
+                  </div>
+                )}
+
+                {/* #2 and #3 Alternative Result Cards */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  {secondaryResults.map((item, idx) => {
+                    const rank = idx + 2;
                     const pct = Math.max(0, Math.min(100, item.probability * 100));
-                    const isTop = idx === 0;
                     return (
                       <div
-                        key={`${idx}-${item.crop}`}
-                        className={`rounded-2xl border p-5 shadow-card transition-all duration-300 ${
-                          isTop
-                            ? "border-primary/50 bg-surface"
-                            : "border-brown/12 bg-surface"
-                        }`}
+                        key={`${rank}-${item.crop}`}
+                        className="rounded-2xl border border-brown/12 bg-surface p-5 shadow-card transition-all duration-300"
                       >
                         <div className="flex items-center justify-between gap-2 mb-2">
-                          <span
-                            className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
-                              isTop
-                                ? "bg-primary/15 text-brown border border-primary/30"
-                                : "bg-cream text-brown/80 border border-brown/10"
-                            }`}
-                          >
-                            {RANK_LABELS[idx] ?? `#${idx + 1}`}
+                          <span className="inline-flex items-center rounded-full bg-cream border border-brown/10 px-2.5 py-0.5 text-[11px] font-semibold text-brown/80">
+                            #{rank} Alternative
                           </span>
+                          <span className="text-xs text-brown/60">Probability</span>
                         </div>
 
-                        <h3 className="text-xl font-semibold text-brown mt-2 mb-3 truncate">
-                          {formatCropName(item.crop)}
-                        </h3>
-
-                        <div className="flex items-baseline justify-between mb-2">
-                          <span className="text-xs text-brown/70">Probability</span>
-                          <span className="text-2xl font-bold tabular-nums text-brown">
+                        <div className="flex items-baseline justify-between gap-2 mt-2 mb-3">
+                          <h3 className="font-display text-xl font-semibold text-brown truncate">
+                            {formatCropName(item.crop)}
+                          </h3>
+                          <span className="text-xl font-bold tabular-nums text-brown">
                             {pct.toFixed(1)}%
                           </span>
                         </div>
 
                         <div className="h-2 w-full rounded-full bg-cream overflow-hidden">
                           <div
-                            className={`h-full rounded-full transition-all duration-500 ease-out ${
-                              isTop ? "bg-green" : "bg-primary"
-                            }`}
+                            className="h-full rounded-full bg-primary transition-all duration-500 ease-out"
                             style={{ width: `${pct}%` }}
                           />
                         </div>
@@ -324,10 +380,10 @@ export default function App() {
                   type="button"
                   onClick={() => setOpenCompare((v) => !v)}
                   aria-expanded={openCompare}
-                  className="w-full px-5 py-4 flex items-center justify-between text-left text-sm font-semibold text-brown hover:bg-cream/50 transition-colors"
+                  className="w-full min-h-[48px] px-5 py-3.5 flex items-center justify-between text-left text-sm font-semibold text-brown hover:bg-cream/50 transition-colors"
                 >
                   <span>Compare with typical conditions</span>
-                  <span className="text-brown/70 text-base leading-none">
+                  <span className="text-brown/70 text-lg leading-none">
                     {openCompare ? "−" : "+"}
                   </span>
                 </button>
@@ -335,28 +391,40 @@ export default function App() {
                   <div className="px-5 pb-5 border-t border-brown/10 overflow-x-auto animate-fade-in">
                     <table className="w-full text-sm mt-3">
                       <thead>
-                        <tr className="border-b border-brown/10 text-left text-xs uppercase tracking-wider text-brown/70">
-                          <th className="py-2 pr-4 font-medium">Feature</th>
-                          <th className="py-2 px-4 font-medium text-right">Your input</th>
-                          <th className="py-2 pl-4 font-medium text-right">
-                            Typical for {formatCropName(topCrop)}
+                        <tr className="border-b border-brown/10 text-left text-[11px] uppercase tracking-wider text-brown/70">
+                          <th className="py-2 pr-3 font-semibold">Feature</th>
+                          <th className="py-2 px-3 font-semibold text-right">Yours</th>
+                          <th className="py-2 px-3 font-semibold text-right">
+                            Typical ({formatCropName(topCrop)})
                           </th>
+                          <th className="py-2 pl-3 font-semibold text-right">Diff</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-brown/10">
-                        {meta.feature_order.map((key) => (
-                          <tr key={key}>
-                            <td className="py-2.5 pr-4 text-brown">
-                              {meta.features[key].label}
-                            </td>
-                            <td className="py-2.5 px-4 text-right tabular-nums font-medium text-brown">
-                              {formatValue(key, values[key])}
-                            </td>
-                            <td className="py-2.5 pl-4 text-right tabular-nums text-brown/80">
-                              {formatValue(key, topProfile[key])}
-                            </td>
-                          </tr>
-                        ))}
+                        {meta.feature_order.map((key) => {
+                          const diff = values[key] - topProfile[key];
+                          const diffStr = formatDiff(key, diff);
+                          return (
+                            <tr key={key}>
+                              <td className="py-2.5 pr-3 text-brown">
+                                {meta.features[key].label}
+                              </td>
+                              <td className="py-2.5 px-3 text-right tabular-nums font-medium text-brown">
+                                {formatValue(key, values[key])}
+                              </td>
+                              <td className="py-2.5 px-3 text-right tabular-nums text-brown/80">
+                                {formatValue(key, topProfile[key])}
+                              </td>
+                              <td
+                                className={`py-2.5 pl-3 text-right tabular-nums font-semibold ${
+                                  diffStr === "0" ? "text-green" : "text-primary"
+                                }`}
+                              >
+                                {diffStr}
+                              </td>
+                            </tr>
+                          );
+                        })}
                       </tbody>
                     </table>
                   </div>
@@ -369,10 +437,10 @@ export default function App() {
                   type="button"
                   onClick={() => setOpenAbout((v) => !v)}
                   aria-expanded={openAbout}
-                  className="w-full px-5 py-4 flex items-center justify-between text-left text-sm font-semibold text-brown hover:bg-cream/50 transition-colors"
+                  className="w-full min-h-[48px] px-5 py-3.5 flex items-center justify-between text-left text-sm font-semibold text-brown hover:bg-cream/50 transition-colors"
                 >
                   <span>About the model and its limits</span>
-                  <span className="text-brown/70 text-base leading-none">
+                  <span className="text-brown/70 text-lg leading-none">
                     {openAbout ? "−" : "+"}
                   </span>
                 </button>
